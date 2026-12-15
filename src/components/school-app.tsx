@@ -1,0 +1,29 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Sidebar } from "@/components/sidebar";
+import { Header } from "@/components/header";
+import { Dashboard } from "@/components/dashboard";
+import { StudentsView, TeachersView, ClassesView } from "@/components/management";
+import { AttendanceView, ExamsView, FeesView } from "@/components/academics";
+import { CalendarView, MessagesView, ReportsView, SettingsView } from "@/components/workspace";
+import { SchoolDialog } from "@/components/forms";
+import { Toast } from "@/components/ui";
+import { type SchoolData, type View, type Dialog, type Mutate } from "@/lib/types";
+
+const views: View[] = ["Dashboard", "Students", "Teachers", "Classes", "Attendance", "Exams & Results", "Fees & Payments", "Reports", "Calendar", "Messages", "Settings"];
+
+export function SchoolApp({ initialData }: { initialData: SchoolData }) {
+  const [data, setData] = useState(initialData); const [view, setView] = useState<View>("Dashboard"); const [dialog, setDialog] = useState<Dialog>(null); const [sidebarOpen, setSidebarOpen] = useState(false); const [classFilter, setClassFilter] = useState("All classes"); const [toast, setToast] = useState<{ message: string; error?: boolean } | null>(null);
+  const notify = useCallback((message: string, error = false) => setToast({ message, error }), []);
+  useEffect(() => { if (!toast) return; const timer = setTimeout(() => setToast(null), 4500); return () => clearTimeout(timer); }, [toast]);
+  useEffect(() => { const restore = () => { const hash = decodeURIComponent(window.location.hash.slice(1)); if (views.includes(hash as View)) setView(hash as View); }; restore(); window.addEventListener("hashchange", restore); return () => window.removeEventListener("hashchange", restore); }, []);
+  const navigate = useCallback((next: View) => { setView(next); setSidebarOpen(false); window.location.hash = encodeURIComponent(next); window.scrollTo({ top: 0, behavior: "smooth" }); localStorage.setItem("schoolly-view", next); }, []);
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const mutate: Mutate = async (action, payload) => {
+    try { const response = await fetch("/api/school", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, payload }) }); const result = await response.json(); if (!response.ok) throw new Error(result.error || "Unable to save changes."); setData(result); const messages: Record<string, string> = { "save-student": "Student saved successfully", "delete-student": "Student removed", "save-teacher": "Teacher saved successfully", "save-class": "Class saved successfully", "save-attendance": "Attendance saved successfully", "save-event": "Event saved successfully", "delete-event": "Event deleted", "mark-paid": "Payment marked as paid", "save-exam": "Exam saved successfully", "send-message": "Message sent successfully", "save-settings": "School settings saved" }; if (messages[action]) notify(messages[action]); return true; }
+    catch (error) { notify(error instanceof Error ? error.message : "Something went wrong. Please try again.", true); return false; }
+  };
+  const changeDate = async (date: string) => { try { const response = await fetch(`/api/school?date=${date}`); if (!response.ok) throw new Error("Could not load attendance."); const result = await response.json(); setData(prev => ({ ...prev, attendance: result.attendance })); } catch { notify("Could not load attendance for this date.", true); } };
+  return <div className="app-shell"><Sidebar view={view} navigate={navigate} data={data} open={sidebarOpen} onClose={() => setSidebarOpen(false)} onHelp={() => setDialog({ type: "help" })} /><div className="main-shell"><Header view={view} data={data} navigate={navigate} onMenu={() => setSidebarOpen(true)} onStudent={student => setDialog({ type: "student-detail", item: student })} /><main className="main-content" key={view}>{view === "Dashboard" && <Dashboard data={data} navigate={navigate} onAdd={() => setDialog({ type: "student" })} onStudent={student => setDialog({ type: "student-detail", item: student })} onEvent={event => setDialog({ type: "event", item: event })} />}{view === "Students" && <StudentsView data={data} initialClass={classFilter} onAdd={() => setDialog({ type: "student" })} onSelect={student => setDialog({ type: "student-detail", item: student })} />}{view === "Teachers" && <TeachersView data={data} onAdd={() => setDialog({ type: "teacher" })} onEdit={teacher => setDialog({ type: "teacher", item: teacher })} />}{view === "Classes" && <ClassesView data={data} onAdd={() => setDialog({ type: "class" })} onEdit={schoolClass => setDialog({ type: "class", item: schoolClass })} onStudents={name => { setClassFilter(name); navigate("Students"); }} />}{view === "Attendance" && <AttendanceView data={data} mutate={mutate} onDateChange={changeDate} />}{view === "Exams & Results" && <ExamsView data={data} onAdd={() => setDialog({ type: "exam" })} onEdit={exam => setDialog({ type: "exam", item: exam })} />}{view === "Fees & Payments" && <FeesView data={data} mutate={mutate} />}{view === "Reports" && <ReportsView data={data} navigate={() => navigate("Fees & Payments")} />}{view === "Calendar" && <CalendarView data={data} onAdd={() => setDialog({ type: "event" })} onEdit={event => setDialog({ type: "event", item: event })} />}{view === "Messages" && <MessagesView data={data} mutate={mutate} onCompose={() => setDialog({ type: "message" })} />}{view === "Settings" && <SettingsView data={data} mutate={mutate} />}</main></div>{dialog && <SchoolDialog key={`${dialog.type}-${dialog.item?.id ?? "new"}`} dialog={dialog} data={data} mutate={mutate} onClose={closeDialog} onEdit={setDialog} />}{toast && <Toast {...toast} onClose={() => setToast(null)} />}</div>;
+}
